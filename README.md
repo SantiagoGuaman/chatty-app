@@ -64,68 +64,11 @@ npm run preview
 - `npm run test:ui`: runner UI de Vitest
 - `npm run test:run`: ejecución única de pruebas
 
-## Arquitectura (resumen)
+## Documentación técnica
 
-### Estructura por features
+La arquitectura del proyecto, decisiones de diseño y jerarquía de capas están documentadas en:
 
-El proyecto está organizado por dominio funcional:
-
-- `src/features/auth`: login, registro, validación y servicios de auth
-- `src/features/conversation`: chat, sockets, resumen y sugerencias IA
-- `src/features/message`: operaciones de mensajes
-- `src/features/users`: listado de usuarios
-
-Capas transversales:
-
-- `src/http`: cliente HTTP, tipos de error y utilidades de parseo
-- `src/ws`: cliente STOMP y configuración de reconexión
-- `src/components/ui`: componentes reutilizables (Button, Input, TextArea, etc.)
-- `src/hooks` y `src/context`: estado compartido y hooks de apoyo
-
-### Comunicación backend
-
-#### HTTP
-
-- Cliente general (`apiClient`) con timeout corto (10s)
-- Cliente dedicado para IA (`llmApiClient`) con timeout alto (250s)
-
-#### WebSocket STOMP
-
-- Handshake: `/api/ws`
-- Envío: `/app/conversacion/{id}/mensaje`
-- Mensajes por usuario: `/user/queue/conversacion/{id}/mensajes`
-- Presencia incremental: `/topic/presencia`
-- Presencia snapshot inicial: `/user/queue/presencia/snapshot`
-
-## Decisiones técnicas clave
-
-1. Cliente HTTP separado para IA
-
-- Problema: endpoints IA pueden tardar mucho más que el resto.
-- Decisión: aislar timeout largo en `llmApiClient`.
-- Beneficio: no degradar el comportamiento del resto de requests.
-
-2. Reconexion WS exponencial
-
-- Decisión: usar `ReconnectionTimeMode.EXPONENTIAL` con delay inicial y tope configurable.
-- Beneficio: menos presión constante sobre cliente/servidor durante caídas.
-
-3. Presencia por usuario desacoplada del estado socket
-
-- Problema: "socket conectado" no equivale a "usuario online".
-- Decisión: mantener badges separados: estado de socket local y presencia de usuario remoto.
-- Beneficio: evita falsos positivos de conectividad.
-
-4. Snapshot + eventos incrementales de presencia
-
-- Problema: solo con eventos incrementales algunos usuarios quedan en "sin estado".
-- Decisión: inicializar con `/user/queue/presencia/snapshot` y luego reconciliar con `/topic/presencia`.
-- Beneficio: contexto inicial consistente al abrir la app.
-
-5. Sugerencias IA contextuales
-
-- Decisión: habilitar sugerencias cuando el último turno es del otro usuario.
-- Beneficio: sugerencias más útiles y menor fricción de UX.
+- [docs/architecture.md](docs/architecture.md)
 
 ## Evidencias de pruebas
 
