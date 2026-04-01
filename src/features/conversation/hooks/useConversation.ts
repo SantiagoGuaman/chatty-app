@@ -37,6 +37,7 @@ export function useConversation(user: UserResponse) {
     const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
     const [aiSummaryError, setAiSummaryError] = useState<string | null>(null);
     const [socketStatus, setSocketStatus] = useState<SocketConnectionStatus>(conversationSocketService.getStatus());
+    const [isRealtimeReady, setIsRealtimeReady] = useState(false);
 
     const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
 
@@ -59,6 +60,7 @@ export function useConversation(user: UserResponse) {
     const resetConversationState = useCallback(() => {
         setMessages([]);
         setConversationId(null);
+        setIsRealtimeReady(false);
         setMessage({
             contenido: "",
             enviadoEn: new Date(),
@@ -102,44 +104,13 @@ export function useConversation(user: UserResponse) {
         load();
     }, [user.id, resetConversationState]);
 
-    const syncConversationExistence = useCallback(async () => {
-        if (!conversationId) return;
-
-        try {
-            await conversationService.getConversationByParticipantId(user.id);
-        } catch (err) {
-            const status = (err as AxiosError).response?.status;
-            if (status === 404) {
-                resetConversationState();
-                setError("La conversación fue eliminada por el otro usuario.");
-            }
-        }
-    }, [conversationId, user.id, resetConversationState]);
-
-    useEffect(() => {
-        if (!conversationId) return;
-
-        const handleFocus = () => {
-            void syncConversationExistence();
-        };
-
-        const intervalId = window.setInterval(() => {
-            void syncConversationExistence();
-        }, 30000);
-
-        window.addEventListener("focus", handleFocus);
-
-        return () => {
-            window.removeEventListener("focus", handleFocus);
-            window.clearInterval(intervalId);
-        };
-    }, [conversationId, syncConversationExistence]);
-
     useEffect(() => {
         if (!conversationId) return;
 
         const token = localStorage.getItem("token");
         if (!token) return;
+
+        setIsRealtimeReady(false);
 
         let isDisposed = false;
         let unsubscribe: (() => void) | null = null;
@@ -201,6 +172,7 @@ export function useConversation(user: UserResponse) {
                             return [...prev, normalizeMessage(incomingMessage)];
                         });
                     });
+                    setIsRealtimeReady(true);
                 }
 
                 if (!unsubscribeEvents) {
@@ -233,6 +205,7 @@ export function useConversation(user: UserResponse) {
             unsubscribeStatus();
             unsubscribe?.();
             unsubscribeEvents?.();
+            setIsRealtimeReady(false);
         };
     }, [conversationId, normalizeMessages, resetConversationState, user.id]);
 
@@ -263,7 +236,7 @@ export function useConversation(user: UserResponse) {
                 setConversationId(conv.id);
                 setMessages(normalizeMessages(conv.mensajes ?? []));
             } else {
-                if (conversationSocketService.isConnected()) {
+                if (conversationSocketService.isConnected() && isRealtimeReady) {
                     conversationSocketService.sendMessage(conversationId, { contenido });
                 } else {
                     // Fallback REST si el socket todavia no esta conectado

@@ -44,6 +44,7 @@ class ConversationSocketService {
     private presenceSnapshotSubscription: StompSubscription | null = null;
     private status: SocketConnectionStatus = "disconnected";
     private presenceInitialized = false;
+    private presenceSnapshotReceived = false;
     private presenceBootstrapTimer: number | null = null;
     private presenceByUsername = new Map<string, UserPresenceStatus>();
     private statusListeners = new Set<(status: SocketConnectionStatus) => void>();
@@ -137,6 +138,7 @@ class ConversationSocketService {
             nextPresence.set(username, "online");
         }
 
+        this.presenceSnapshotReceived = true;
         this.markPresenceInitialized();
         this.presenceByUsername = nextPresence;
         this.emitPresence();
@@ -158,7 +160,7 @@ class ConversationSocketService {
     }
 
     hasPresenceInitialized() {
-        return this.presenceInitialized;
+        return this.presenceSnapshotReceived;
     }
 
     getUserPresence(username: string): UserPresenceStatus {
@@ -216,12 +218,14 @@ class ConversationSocketService {
                 },
                 onWebSocketClose: () => {
                     this.clearPresenceBootstrapTimer();
+                    this.presenceSnapshotReceived = false;
                     this.presenceSubscription = null;
                     this.presenceSnapshotSubscription = null;
                     this.setStatus(client.active ? "reconnecting" : "disconnected");
                 },
                 onDisconnect: () => {
                     this.clearPresenceBootstrapTimer();
+                    this.presenceSnapshotReceived = false;
                     this.presenceSubscription = null;
                     this.presenceSnapshotSubscription = null;
                     this.setStatus("disconnected");
@@ -330,6 +334,7 @@ class ConversationSocketService {
         this.presenceSubscription = null;
         this.presenceSnapshotSubscription = null;
         this.clearPresenceBootstrapTimer();
+        this.presenceSnapshotReceived = false;
         this.presenceInitialized = false;
         this.presenceByUsername.clear();
         this.emitPresence();
