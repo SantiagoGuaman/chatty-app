@@ -8,6 +8,7 @@ import { ayudaService } from "../services/ayudaService";
 import { messageService } from "@/features/message/services/messageService";
 import { conversationSocketService } from "../services/conversationSocketService";
 import type { SocketConnectionStatus } from "../services/conversationSocketService";
+import type { ConversationEventPayload } from "../services/conversationSocketService";
 
 const MAX_MESSAGE_LENGTH = 4000;
 
@@ -49,11 +50,11 @@ export function useConversation(user: UserResponse) {
 
     const canRequestAiSuggestions = aiSuggestionHint === null;
 
-    const normalizeMessage = (msg: MessageResponse): MessageResponse => {
+    const normalizeMessage = useCallback((msg: MessageResponse): MessageResponse => {
         return msg;
-    };
+    }, []);
 
-    const normalizeMessages = (list: MessageResponse[]) => list.map(normalizeMessage);
+    const normalizeMessages = useCallback((list: MessageResponse[]) => list.map(normalizeMessage), [normalizeMessage]);
 
     const resetConversationState = useCallback(() => {
         setMessages([]);
@@ -138,21 +139,69 @@ export function useConversation(user: UserResponse) {
 
         let isDisposed = false;
         let unsubscribe: (() => void) | null = null;
+        let unsubscribeEvents: (() => void) | null = null;
+
+        const handleConversationEvent = (event: ConversationEventPayload) => {
+            if (event.conversationId !== conversationId) {
+                return;
+            }
+
+            switch (event.eventType) {
+                case "CONVERSATION_DELETED": {
+                    resetConversationState();
+                    setError("La conversación fue eliminada por el otro usuario.");
+                    break;
+                }
+                case "MESSAGE_UPDATED": {
+                    const nextContent = event.content;
+                    if (!event.messageId || typeof nextContent !== "string") break;
+                    setMessages((prev) => prev.map((msg) => (
+                        msg.id === event.messageId
+                            ? { ...msg, contenido: nextContent }
+                            : msg
+                    )));
+                    break;
+                }
+                case "MESSAGE_DELETED": {
+                    if (!event.messageId) break;
+                    setMessages((prev) => prev.filter((msg) => msg.id !== event.messageId));
+                    break;
+                }
+                case "MESSAGE_CREATED":
+                case "CONVERSATION_UPDATED": {
+                    void conversationService.getConversationByParticipantId(user.id)
+                        .then((conv) => {
+                            if (!conv || conv.id !== conversationId) return;
+                            setMessages(normalizeMessages(conv.mensajes ?? []));
+                        })
+                        .catch(() => undefined);
+                    break;
+                }
+                default:
+                    break;
+            }
+        };
 
         const subscribeIfConnected = () => {
-            if (isDisposed || unsubscribe || !conversationSocketService.isConnected()) {
+            if (isDisposed || !conversationSocketService.isConnected()) {
                 return;
             }
 
             try {
-                unsubscribe = conversationSocketService.subscribeToConversation(conversationId, (incomingMessage) => {
-                    setMessages((prev) => {
-                        if (prev.some((msg) => msg.id === incomingMessage.id)) {
-                            return prev;
-                        }
-                        return [...prev, normalizeMessage(incomingMessage)];
+                if (!unsubscribe) {
+                    unsubscribe = conversationSocketService.subscribeToConversation(conversationId, (incomingMessage) => {
+                        setMessages((prev) => {
+                            if (prev.some((msg) => msg.id === incomingMessage.id)) {
+                                return prev;
+                            }
+                            return [...prev, normalizeMessage(incomingMessage)];
+                        });
                     });
-                });
+                }
+
+                if (!unsubscribeEvents) {
+                    unsubscribeEvents = conversationSocketService.subscribeToConversationEvents(conversationId, handleConversationEvent);
+                }
             } catch (err) {
                 console.error("Error al suscribirse a la conversación:", err);
             }
@@ -179,8 +228,9 @@ export function useConversation(user: UserResponse) {
             isDisposed = true;
             unsubscribeStatus();
             unsubscribe?.();
+            unsubscribeEvents?.();
         };
-    }, [conversationId]);
+    }, [conversationId, normalizeMessages, resetConversationState, user.id]);
 
     const handleSend = async (e: React.SyntheticEvent<HTMLFormElement>) => {
         e.preventDefault();

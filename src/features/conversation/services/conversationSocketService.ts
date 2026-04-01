@@ -6,6 +6,22 @@ interface SocketMessagePayload {
     contenido: string;
 }
 
+export type ConversationEventType =
+    | "CONVERSATION_UPDATED"
+    | "CONVERSATION_DELETED"
+    | "MESSAGE_CREATED"
+    | "MESSAGE_UPDATED"
+    | "MESSAGE_DELETED";
+
+export interface ConversationEventPayload {
+    eventType: ConversationEventType;
+    conversationId: number;
+    messageId?: number;
+    title?: string | null;
+    content?: string | null;
+    timestamp?: string;
+}
+
 export type SocketConnectionStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
 export type UserPresenceStatus = "online" | "offline" | "unknown";
 
@@ -23,10 +39,12 @@ class ConversationSocketService {
     private client: Client | null = null;
     private connectPromise: Promise<void> | null = null;
     private subscriptions = new Map<number, StompSubscription>();
+    private eventSubscriptions = new Map<number, StompSubscription>();
     private presenceSubscription: StompSubscription | null = null;
     private presenceSnapshotSubscription: StompSubscription | null = null;
     private status: SocketConnectionStatus = "disconnected";
-    private hasPresenceSnapshot = false;
+    private presenceInitialized = false;
+    private presenceBootstrapTimer: number | null = null;
     private presenceByUsername = new Map<string, UserPresenceStatus>();
     private statusListeners = new Set<(status: SocketConnectionStatus) => void>();
     private presenceListeners = new Set<(presence: Map<string, UserPresenceStatus>) => void>();
@@ -50,6 +68,26 @@ class ConversationSocketService {
         }
     }
 
+    private markPresenceInitialized() {
+        if (this.presenceInitialized) return;
+        this.presenceInitialized = true;
+        this.emitPresence();
+    }
+
+    private clearPresenceBootstrapTimer() {
+        if (this.presenceBootstrapTimer !== null) {
+            window.clearTimeout(this.presenceBootstrapTimer);
+            this.presenceBootstrapTimer = null;
+        }
+    }
+
+    private schedulePresenceBootstrap() {
+        this.clearPresenceBootstrapTimer();
+        this.presenceBootstrapTimer = window.setTimeout(() => {
+            this.markPresenceInitialized();
+        }, 2000);
+    }
+
     private updatePresence(payload: UserPresenceEventPayload) {
         if (!payload.username) return;
 
@@ -65,6 +103,7 @@ class ConversationSocketService {
         }
 
         this.presenceByUsername.set(username, status);
+        this.markPresenceInitialized();
         this.emitPresence();
     }
 
@@ -98,7 +137,7 @@ class ConversationSocketService {
             nextPresence.set(username, "online");
         }
 
-        this.hasPresenceSnapshot = true;
+        this.markPresenceInitialized();
         this.presenceByUsername = nextPresence;
         this.emitPresence();
     }
@@ -119,7 +158,7 @@ class ConversationSocketService {
     }
 
     hasPresenceInitialized() {
-        return this.hasPresenceSnapshot;
+        return this.presenceInitialized;
     }
 
     getUserPresence(username: string): UserPresenceStatus {
@@ -163,6 +202,7 @@ class ConversationSocketService {
                 onConnect: () => {
                     this.client = client;
                     this.setStatus("connected");
+                    this.schedulePresenceBootstrap();
                     this.ensurePresenceSnapshotSubscription();
                     this.ensurePresenceSubscription();
                     resolve();
@@ -175,11 +215,13 @@ class ConversationSocketService {
                     this.setStatus("reconnecting");
                 },
                 onWebSocketClose: () => {
+                    this.clearPresenceBootstrapTimer();
                     this.presenceSubscription = null;
                     this.presenceSnapshotSubscription = null;
                     this.setStatus(client.active ? "reconnecting" : "disconnected");
                 },
                 onDisconnect: () => {
+                    this.clearPresenceBootstrapTimer();
                     this.presenceSubscription = null;
                     this.presenceSnapshotSubscription = null;
                     this.setStatus("disconnected");
@@ -233,6 +275,31 @@ class ConversationSocketService {
         };
     }
 
+    subscribeToConversationEvents(
+        conversationId: number,
+        onEvent: (event: ConversationEventPayload) => void
+    ) {
+        if (!this.client?.connected) {
+            throw new Error("WebSocket no conectado.");
+        }
+
+        this.eventSubscriptions.get(conversationId)?.unsubscribe();
+
+        const destination = `/user/queue/conversacion/${conversationId}/eventos`;
+        const subscription = this.client.subscribe(destination, (frame: IMessage) => {
+            const parsed = JSON.parse(frame.body) as ConversationEventPayload;
+            onEvent(parsed);
+        });
+
+        this.eventSubscriptions.set(conversationId, subscription);
+
+        return () => {
+            const activeSubscription = this.eventSubscriptions.get(conversationId);
+            activeSubscription?.unsubscribe();
+            this.eventSubscriptions.delete(conversationId);
+        };
+    }
+
     sendMessage(conversationId: number, payload: SocketMessagePayload) {
         if (!this.client?.connected) {
             throw new Error("WebSocket no conectado.");
@@ -250,6 +317,11 @@ class ConversationSocketService {
         }
         this.subscriptions.clear();
 
+        for (const subscription of this.eventSubscriptions.values()) {
+            subscription.unsubscribe();
+        }
+        this.eventSubscriptions.clear();
+
         if (this.client) {
             await this.client.deactivate();
             this.client = null;
@@ -257,7 +329,8 @@ class ConversationSocketService {
 
         this.presenceSubscription = null;
         this.presenceSnapshotSubscription = null;
-        this.hasPresenceSnapshot = false;
+        this.clearPresenceBootstrapTimer();
+        this.presenceInitialized = false;
         this.presenceByUsername.clear();
         this.emitPresence();
         this.setStatus("disconnected");
