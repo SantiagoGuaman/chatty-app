@@ -41,7 +41,7 @@ export function useConversation(user: UserResponse) {
     const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
 
     const aiSuggestionHint = !conversationId
-        ? "Envia el primer mensaje para habilitar sugerencias IA."
+        ? "Envia un mensaje y espera la respuesta para habilitar sugerencias IA."
         : !lastMessage
             ? "Espera mensajes en esta conversación para usar sugerencias IA."
             : lastMessage.esMio
@@ -59,6 +59,10 @@ export function useConversation(user: UserResponse) {
     const resetConversationState = useCallback(() => {
         setMessages([]);
         setConversationId(null);
+        setMessage({
+            contenido: "",
+            enviadoEn: new Date(),
+        });
         setAiSuggestions([]);
         setAiError(null);
         setAiSummary(null);
@@ -287,7 +291,7 @@ export function useConversation(user: UserResponse) {
 
         const targetConversationId = conversationId;
         if (targetConversationId === null) {
-            setAiError("Envia el primer mensaje para habilitar sugerencias IA.");
+            setAiError("Envia un mensaje y espera la respuesta para habilitar sugerencias IA.");
             setAiSuggestions([]);
             return;
         }
