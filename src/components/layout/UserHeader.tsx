@@ -39,7 +39,7 @@ export function UserMenu({ user, initials, onLogout }: Props) {
 
             {/* Dropdown */}
             {open && (
-                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xs shadow-xl z-50 overflow-hidden">
+                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-xs shadow-xl z-80 overflow-hidden">
                     {/* Info del usuario */}
                     <div className="px-4 py-3 border-b border-slate-100 bg-linear-to-r from-slate-50 to-white">
                         {/* Avatar grande */}
