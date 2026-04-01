@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+	<defs>
+		<linearGradient id="chattyBg" x1="10" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+			<stop stop-color="#1D4ED8" />
+			<stop offset="1" stop-color="#06B6D4" />
+		</linearGradient>
+	</defs>
+	<rect x="4" y="4" width="56" height="56" rx="16" fill="url(#chattyBg)" />
+	<path d="M16 22c0-3.314 2.686-6 6-6h20c3.314 0 6 2.686 6 6v10c0 3.314-2.686 6-6 6H29.5L22 45v-7h0c-3.314 0-6-2.686-6-6V22z" fill="white" fill-opacity="0.95" />
+	<circle cx="25" cy="27" r="2.25" fill="#1D4ED8" />
+	<circle cx="32" cy="27" r="2.25" fill="#1D4ED8" />
+	<circle cx="39" cy="27" r="2.25" fill="#1D4ED8" />
+</svg>
